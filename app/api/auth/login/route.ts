@@ -1,0 +1,42 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { login, setAuthCookie } from '@/lib/auth'
+
+export async function POST(request: NextRequest) {
+    try {
+        const body = await request.json()
+        const { email, password } = body
+
+        if (!email || !password) {
+            return NextResponse.json({
+                success: false,
+                error: 'Email y contraseña son requeridos'
+            }, { status: 400 })
+        }
+
+        const result = await login(email, password)
+
+        if (!result.success) {
+            return NextResponse.json({
+                success: false,
+                error: result.error
+            }, { status: 401 })
+        }
+
+        // Set auth cookie
+        if (result.token) {
+            await setAuthCookie(result.token)
+        }
+
+        return NextResponse.json({
+            success: true,
+            user: result.user,
+            token: result.token
+        })
+    } catch (error) {
+        console.error('Login error:', error)
+        return NextResponse.json({
+            success: false,
+            error: 'Error al iniciar sesión'
+        }, { status: 500 })
+    }
+}

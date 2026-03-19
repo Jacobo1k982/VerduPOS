@@ -1,0 +1,775 @@
+// ==========================================
+// VERDULERÍA POS - SAAS MULTI-TENANT SCHEMA
+// ==========================================
+// Sistema POS especializado para verdulerías, fruterías y tiendas de productos frescos
+// Arquitectura multi-tenant escalable
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ==========================================
+// PLATAFORMA Y MULTI-TENANT
+// ==========================================
+
+/// Planes de suscripción SaaS
+model Plan {
+  id          String  @id @default(cuid())
+  name        String // Starter, Pro, Enterprise
+  slug        String  @unique
+  description String?
+  price       Float   @default(0) // Precio mensual
+  annualPrice Float? // Precio anual (con descuento)
+  currency    String  @default("MXN")
+
+  // Límites del plan
+  maxBranches  Int @default(1)
+  maxUsers     Int @default(2)
+  maxProducts  Int @default(100)
+  maxCustomers Int @default(500)
+
+  // Características incluidas (JSON)
+  features String? // JSON string de features
+
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  subscriptions Subscription[]
+  companies     Company[]
+
+  @@map("plans")
+}
+
+/// Empresas/Negocios registrados en la plataforma
+model Company {
+  id        String  @id @default(cuid())
+  name      String
+  slug      String  @unique
+  legalName String? // Razón social
+  taxId     String? // RFC/NIT/CUIT etc.
+  email     String
+  phone     String?
+  website   String?
+  logo      String? // URL del logo
+
+  // Plan actual
+  planId String?
+
+  // Dirección fiscal
+  address    String?
+  city       String?
+  state      String?
+  country    String  @default("México")
+  postalCode String?
+
+  // Configuración
+  timezone String @default("America/Mexico_City")
+  currency String @default("MXN")
+  taxRate  Float  @default(0) // IVA por defecto (0 para verdulerías)
+
+  // Estado
+  isActive    Boolean   @default(true)
+  trialEndsAt DateTime?
+
+  // Metadatos
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relaciones
+  plan          Plan?          @relation(fields: [planId], references: [id])
+  subscription  Subscription?
+  branches      Branch[]
+  users         User[]
+  categories    Category[]
+  products      Product[]
+  suppliers     Supplier[]
+  customers     Customer[]
+  purchases     Purchase[]
+  sales         Sale[]
+  auditLogs     AuditLog[]
+  notifications Notification[]
+
+  @@map("companies")
+}
+
+/// Suscripción de una empresa
+model Subscription {
+  id        String @id @default(cuid())
+  companyId String @unique
+  planId    String
+
+  status             String   @default("active") // active, past_due, canceled, trialing
+  currentPeriodStart DateTime
+  currentPeriodEnd   DateTime
+
+  // Información de pago
+  paymentMethod String? // stripe, mercadopago, etc.
+  paymentId     String? // ID externo del método de pago
+
+  // Cancelación
+  canceledAt        DateTime?
+  cancelAtPeriodEnd Boolean   @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  plan    Plan    @relation(fields: [planId], references: [id])
+
+  @@map("subscriptions")
+}
+
+/// Sucursales de cada empresa
+model Branch {
+  id        String  @id @default(cuid())
+  companyId String
+  name      String
+  code      String? // Código corto de la sucursal
+
+  // Ubicación
+  address String?
+  city    String?
+  state   String?
+  phone   String?
+
+  // Configuración
+  isActive Boolean @default(true)
+  isMain   Boolean @default(false) // Sucursal principal
+
+  // Horarios (JSON)
+  schedule String? // Horarios de operación
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relaciones
+  company            Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  users              UserBranch[]
+  inventory          InventoryItem[]
+  sales              Sale[]
+  purchases          Purchase[]
+  cashRegisters      CashRegister[]
+  inventoryMovements InventoryMovement[]
+
+  @@unique([companyId, code])
+  @@map("branches")
+}
+
+// ==========================================
+// USUARIOS Y AUTENTICACIÓN
+// ==========================================
+
+/// Usuarios del sistema
+model User {
+  id        String  @id @default(cuid())
+  companyId String
+  email     String  @unique
+  password  String // Hash bcrypt
+  name      String
+  avatar    String?
+  phone     String?
+
+  // Rol global
+  role String @default("staff") // owner, admin, manager, staff, cashier
+
+  // Estado
+  isActive      Boolean   @default(true)
+  emailVerified DateTime?
+  lastLoginAt   DateTime?
+
+  // Preferencias
+  preferences String? // JSON con preferencias del usuario
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relaciones
+  company       Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  branches      UserBranch[]
+  sales         Sale[]
+  cashRegisters CashRegister[]
+  auditLogs     AuditLog[]
+  notifications Notification[]
+  sessions      Session[]
+
+  @@map("users")
+}
+
+/// Relación Usuario-Sucursal
+model UserBranch {
+  id       String @id @default(cuid())
+  userId   String
+  branchId String
+  role     String @default("staff") // admin, manager, staff, cashier
+
+  createdAt DateTime @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, branchId])
+  @@map("user_branches")
+}
+
+/// Sesiones de usuario (para auth)
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  userAgent String?
+  ipAddress String?
+  expiresAt DateTime
+
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+// ==========================================
+// PRODUCTOS Y CATÁLOGO
+// ==========================================
+
+/// Categorías de productos
+model Category {
+  id          String  @id @default(cuid())
+  companyId   String
+  name        String
+  slug        String?
+  description String?
+  image       String?
+  color       String? // Color para UI
+  icon        String? // Icono para UI
+
+  // Ordenamiento
+  sortOrder Int     @default(0)
+  isActive  Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relaciones
+  company  Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  products Product[]
+
+  @@unique([companyId, name])
+  @@map("categories")
+}
+
+/// Productos
+model Product {
+  id         String  @id @default(cuid())
+  companyId  String
+  categoryId String?
+
+  // Información básica
+  name        String
+  description String?
+  sku         String? // Código interno
+  barcode     String? // Código de barras
+  image       String? // URL de imagen
+
+  // Precios y costos
+  costPrice      Float  @default(0) // Precio de costo
+  salePrice      Float // Precio de venta
+  wholesalePrice Float? // Precio mayoreo
+
+  // Unidad de venta
+  unit          String  @default("piece") // piece, kg, lb, bunch, pack
+  unitName      String? // "pieza", "kilo", "manojo"
+  weightPerUnit Float? // Peso por unidad (para conversión)
+
+  // Control de inventario
+  trackStock Boolean @default(true)
+  minStock   Float   @default(0) // Alerta de stock mínimo
+  maxStock   Float? // Stock máximo
+
+  // Productos perecederos (verdulerías)
+  isPerishable        Boolean @default(true)
+  shelfLife           Int? // Días de vida útil
+  expirationAlertDays Int?    @default(2) // Días antes de alertar
+
+  // Estado
+  isActive   Boolean @default(true)
+  isFeatured Boolean @default(false)
+
+  // Metadatos
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relaciones
+  company       Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  category      Category?           @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  inventory     InventoryItem[]
+  saleItems     SaleItem[]
+  purchaseItems PurchaseItem[]
+  movements     InventoryMovement[]
+
+  @@unique([companyId, sku])
+  @@unique([companyId, barcode])
+  @@map("products")
+}
+
+// ==========================================
+// INVENTARIO
+// ==========================================
+
+/// Inventario por sucursal
+model InventoryItem {
+  id        String @id @default(cuid())
+  branchId  String
+  productId String
+
+  // Stock
+  quantity  Float @default(0)
+  reserved  Float @default(0) // Cantidad reservada
+  available Float @default(0) // quantity - reserved
+
+  // Costo promedio ponderado
+  avgCost Float @default(0)
+
+  // Ubicación en tienda
+  location String? // Pasillo, estante, etc.
+
+  // Fechas de lote (para perecederos)
+  batchNumber String?
+  expiryDate  DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relaciones
+  branch  Branch  @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([branchId, productId, batchNumber])
+  @@map("inventory_items")
+}
+
+/// Movimientos de inventario
+model InventoryMovement {
+  id        String @id @default(cuid())
+  branchId  String
+  productId String
+
+  type     String // purchase, sale, adjustment, transfer_in, transfer_out, loss, return
+  quantity Float // Positivo = entrada, Negativo = salida
+
+  // Referencia al documento origen
+  referenceType String? // sale, purchase, adjustment, etc.
+  referenceId   String?
+
+  // Costo del movimiento
+  unitCost  Float?
+  totalCost Float?
+
+  // Detalles
+  reason String?
+  notes  String?
+
+  // Usuario que realiza el movimiento
+  userId String?
+
+  createdAt DateTime @default(now())
+
+  // Relaciones
+  branch  Branch  @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@map("inventory_movements")
+}
+
+// ==========================================
+// PROVEEDORES Y COMPRAS
+// ==========================================
+
+/// Proveedores
+model Supplier {
+  id        String @id @default(cuid())
+  companyId String
+
+  name        String
+  contactName String?
+  email       String?
+  phone       String?
+
+  // Dirección
+  address String?
+  city    String?
+  state   String?
+
+  // Información comercial
+  taxId        String?
+  paymentTerms String? // Condiciones de pago
+  notes        String?
+
+  isActive Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relaciones
+  company   Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  purchases Purchase[]
+
+  @@unique([companyId, name])
+  @@map("suppliers")
+}
+
+/// Órdenes de compra
+model Purchase {
+  id         String  @id @default(cuid())
+  companyId  String
+  branchId   String?
+  supplierId String?
+
+  orderNumber String @default(cuid())
+  status      String @default("pending") // pending, ordered, received, canceled
+
+  // Fechas
+  orderDate    DateTime  @default(now())
+  expectedDate DateTime?
+  receivedDate DateTime?
+
+  // Totales
+  subtotal  Float @default(0)
+  taxAmount Float @default(0)
+  total     Float @default(0)
+
+  // Notas
+  notes String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relaciones
+  company  Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  branch   Branch?        @relation(fields: [branchId], references: [id])
+  supplier Supplier?      @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  items    PurchaseItem[]
+
+  @@map("purchases")
+}
+
+/// Items de orden de compra
+model PurchaseItem {
+  id         String @id @default(cuid())
+  purchaseId String
+  productId  String
+
+  quantity Float
+  unitCost Float
+  total    Float
+
+  // Recepción
+  receivedQty Float @default(0)
+
+  createdAt DateTime @default(now())
+
+  // Relaciones
+  purchase Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  product  Product  @relation(fields: [productId], references: [id])
+
+  @@map("purchase_items")
+}
+
+// ==========================================
+// CLIENTES
+// ==========================================
+
+/// Clientes
+model Customer {
+  id        String @id @default(cuid())
+  companyId String
+
+  name  String
+  email String?
+  phone String?
+
+  // Dirección
+  address String?
+  city    String?
+
+  // Sistema de puntos
+  points      Int   @default(0)
+  totalSpent  Float @default(0)
+  totalOrders Int   @default(0)
+
+  // Crédito
+  creditLimit Float @default(0)
+  creditUsed  Float @default(0)
+
+  // Estado
+  isActive Boolean @default(true)
+
+  // Fechas importantes
+  firstPurchase DateTime?
+  lastPurchase  DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relaciones
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  sales   Sale[]
+
+  @@unique([companyId, phone])
+  @@map("customers")
+}
+
+// ==========================================
+// VENTAS Y POS
+// ==========================================
+
+/// Ventas/Transacciones
+model Sale {
+  id         String  @id @default(cuid())
+  companyId  String
+  branchId   String
+  customerId String?
+  userId     String // Vendedor
+
+  // Números de documento
+  receiptNumber String? // Número de ticket
+  invoiceNumber String? // Número de factura (si aplica)
+
+  // Estado
+  status String @default("completed") // pending, completed, canceled, refunded
+
+  // Fechas
+  saleDate DateTime @default(now())
+
+  // Totales
+  subtotal       Float   @default(0)
+  discountAmount Float   @default(0)
+  discountReason String?
+  taxAmount      Float   @default(0)
+  total          Float   @default(0)
+
+  // Información adicional
+  notes String?
+
+  // POS
+  posTerminal String? // Identificador de terminal
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relaciones
+  company  Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  branch   Branch     @relation(fields: [branchId], references: [id])
+  customer Customer?  @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  user     User       @relation(fields: [userId], references: [id])
+  items    SaleItem[]
+  payments Payment[]
+
+  @@map("sales")
+}
+
+/// Items de venta
+model SaleItem {
+  id        String @id @default(cuid())
+  saleId    String
+  productId String
+
+  // Cantidad y precios
+  quantity        Float
+  unitPrice       Float
+  discountPercent Float @default(0)
+  discountAmount  Float @default(0)
+  total           Float
+
+  // Para productos por peso
+  weight     Float?
+  weightUnit String?
+
+  // Costo (para cálculo de ganancia)
+  unitCost Float
+
+  // Notas
+  notes String?
+
+  createdAt DateTime @default(now())
+
+  // Relaciones
+  sale    Sale    @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+
+  @@map("sale_items")
+}
+
+/// Pagos de una venta
+model Payment {
+  id     String @id @default(cuid())
+  saleId String
+
+  method    String // cash, card, transfer, credit, mixed
+  amount    Float
+  reference String? // Referencia de pago (últimos 4 dígitos, etc.)
+
+  // Para pagos en efectivo
+  tendered Float? // Monto recibido
+  change   Float? // Vuelto
+
+  // Para créditos
+  dueDate DateTime?
+  status  String    @default("completed") // completed, pending, partial
+
+  createdAt DateTime @default(now())
+
+  // Relaciones
+  sale Sale @relation(fields: [saleId], references: [id], onDelete: Cascade)
+
+  @@map("payments")
+}
+
+// ==========================================
+// CAJA
+// ==========================================
+
+/// Registro de caja
+model CashRegister {
+  id       String @id @default(cuid())
+  branchId String
+  userId   String // Usuario que abre la caja
+
+  // Identificación
+  name       String  @default("Caja Principal")
+  terminalId String?
+
+  // Apertura
+  openingBalance Float
+  openedAt       DateTime @default(now())
+
+  // Cierre
+  closingBalance  Float?
+  expectedBalance Float?
+  difference      Float?
+  closedAt        DateTime?
+
+  // Estado
+  status String @default("open") // open, closed
+
+  // Resumen del día
+  totalSales   Float @default(0)
+  totalCash    Float @default(0)
+  totalCard    Float @default(0)
+  totalOther   Float @default(0)
+  totalRefunds Float @default(0)
+
+  notes String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relaciones
+  branch    Branch         @relation(fields: [branchId], references: [id])
+  user      User           @relation(fields: [userId], references: [id])
+  movements CashMovement[]
+
+  @@map("cash_registers")
+}
+
+/// Movimientos de caja
+model CashMovement {
+  id             String @id @default(cuid())
+  cashRegisterId String
+
+  type      String // sale, refund, withdrawal, deposit, adjustment
+  amount    Float
+  reason    String?
+  reference String? // ID de venta, etc.
+
+  createdAt DateTime @default(now())
+
+  // Relaciones
+  cashRegister CashRegister @relation(fields: [cashRegisterId], references: [id], onDelete: Cascade)
+
+  @@map("cash_movements")
+}
+
+// ==========================================
+// AUDITORÍA Y LOGS
+// ==========================================
+
+/// Log de auditoría
+model AuditLog {
+  id        String  @id @default(cuid())
+  companyId String
+  userId    String?
+
+  action   String // create, update, delete, login, logout, etc.
+  entity   String // Modelo afectado
+  entityId String? // ID del registro afectado
+
+  // Datos
+  oldData String? // JSON del estado anterior
+  newData String? // JSON del nuevo estado
+
+  // Contexto
+  ipAddress String?
+  userAgent String?
+
+  createdAt DateTime @default(now())
+
+  // Relaciones
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user    User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@map("audit_logs")
+}
+
+// ==========================================
+// NOTIFICACIONES
+// ==========================================
+
+/// Notificaciones del sistema
+model Notification {
+  id        String  @id @default(cuid())
+  companyId String
+  userId    String?
+
+  type    String // low_stock, sale, system, etc.
+  title   String
+  message String
+
+  // Datos adicionales
+  data String? // JSON con datos extra
+
+  // Estado
+  isRead Boolean   @default(false)
+  readAt DateTime?
+
+  createdAt DateTime @default(now())
+
+  // Relaciones
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user    User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@map("notifications")
+}
+
+// ==========================================
+// CONFIGURACIÓN
+// ==========================================
+
+/// Configuración global por empresa
+model Setting {
+  id        String @id @default(cuid())
+  companyId String @unique
+
+  // Configuraciones generales
+  settings String // JSON con todas las configuraciones
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("settings")
+}
