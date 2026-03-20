@@ -9,8 +9,9 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 // ==========================================
@@ -25,7 +26,7 @@ model Plan {
   description String?
   price       Float   @default(0) // Precio mensual
   annualPrice Float? // Precio anual (con descuento)
-  currency    String  @default("MXN")
+  currency    String  @default("CRC")
 
   // Límites del plan
   maxBranches  Int @default(1)
@@ -70,7 +71,7 @@ model Company {
 
   // Configuración
   timezone String @default("America/Mexico_City")
-  currency String @default("MXN")
+  currency String @default("CRC")
   taxRate  Float  @default(0) // IVA por defecto (0 para verdulerías)
 
   // Estado
@@ -297,6 +298,7 @@ model Product {
   expirationAlertDays Int?    @default(2) // Días antes de alertar
 
   // Estado
+  taxRate    Float   @default(0) // 0=exento, 1=1%, 2=2%, 13=13%
   isActive   Boolean @default(true)
   isFeatured Boolean @default(false)
 
@@ -658,11 +660,12 @@ model CashRegister {
   status String @default("open") // open, closed
 
   // Resumen del día
-  totalSales   Float @default(0)
-  totalCash    Float @default(0)
-  totalCard    Float @default(0)
-  totalOther   Float @default(0)
-  totalRefunds Float @default(0)
+  totalSales    Float @default(0)
+  totalCash     Float @default(0)
+  totalCard     Float @default(0)
+  totalTransfer Float @default(0) // SINPE Movil
+  totalOther    Float @default(0)
+  totalRefunds  Float @default(0)
 
   notes String?
 

@@ -278,7 +278,7 @@ export default function InventoryPage() {
                                             <div>
                                                 <p className="font-medium">{item.product.name}</p>
                                                 <p className="text-sm text-muted-foreground">
-                                                    Cantidad: {item.quantity} | Vence: {new Date(item.expiryDate).toLocaleDateString('es-MX')}
+                                                    Cantidad: {item.quantity} | Vence: {new Date(item.expiryDate).toLocaleDateString('es-CR')}
                                                 </p>
                                             </div>
                                         </div>

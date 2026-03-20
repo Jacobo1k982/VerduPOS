@@ -24,6 +24,36 @@ export async function authFetch(url: string, options: RequestInit = {}): Promise
     })
 }
 
+/**
+ * Safely parses a fetch Response as JSON.
+ * If the response is not ok (4xx / 5xx) or the body is not valid JSON
+ * (e.g. Next.js returned an HTML error page), throws a descriptive Error
+ * instead of the cryptic "SyntaxError: Unexpected token '<'".
+ */
+export async function safeJson<T = unknown>(res: Response): Promise<T> {
+    const contentType = res.headers.get('content-type') ?? ''
+
+    if (!contentType.includes('application/json')) {
+        throw new Error(
+            `La API respondió con ${res.status} ${res.statusText} ` +
+            `pero el contenido no es JSON (${contentType}). ` +
+            `URL: ${res.url}`
+        )
+    }
+
+    const data = await res.json() as T
+
+    if (!res.ok) {
+        const msg =
+            (data as Record<string, unknown>)?.error as string ||
+            (data as Record<string, unknown>)?.message as string ||
+            `Error ${res.status}: ${res.statusText}`
+        throw new Error(msg)
+    }
+
+    return data
+}
+
 // Convenience methods
 export const api = {
     get: (url: string) => authFetch(url),

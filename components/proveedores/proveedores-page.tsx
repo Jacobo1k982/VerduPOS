@@ -59,6 +59,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from 'sonner'
+import { useCurrency } from '@/hooks/use-currency'
 
 interface Proveedor {
     id: string
@@ -83,6 +84,7 @@ interface Proveedor {
 }
 
 export function ProveedoresPage() {
+    const { format: formatMonto } = useCurrency()
     const [proveedores, setProveedores] = useState<Proveedor[]>([])
     const [loading, setLoading] = useState(true)
     const [busqueda, setBusqueda] = useState('')
@@ -220,13 +222,6 @@ export function ProveedoresPage() {
         p.phone?.includes(busqueda)
     )
 
-    const formatearMonto = (monto: number) => {
-        return new Intl.NumberFormat('es-MX', {
-            style: 'currency',
-            currency: 'MXN'
-        }).format(monto)
-    }
-
     return (
         <div className="space-y-6">
             {/* Header */}
@@ -282,7 +277,7 @@ export function ProveedoresPage() {
                             <div>
                                 <p className="text-sm text-muted-foreground">Total Compras</p>
                                 <p className="text-2xl font-bold">
-                                    {formatearMonto(
+                                    {formatMonto(
                                         proveedores.reduce((acc, p) => acc + (p.totalCompras || 0), 0)
                                     )}
                                 </p>
@@ -398,7 +393,7 @@ export function ProveedoresPage() {
                                                 <TableCell>
                                                     <div>
                                                         <p className="font-medium">
-                                                            {formatearMonto(proveedor.totalCompras || 0)}
+                                                            {formatMonto(proveedor.totalCompras || 0)}
                                                         </p>
                                                         <p className="text-xs text-muted-foreground">
                                                             {proveedor.cantidadCompras || 0} órdenes
@@ -654,7 +649,7 @@ export function ProveedoresPage() {
 
                             <div className="grid grid-cols-2 gap-4 pt-4 border-t">
                                 <div className="text-center p-3 bg-muted rounded-lg">
-                                    <p className="text-2xl font-bold">{formatearMonto(proveedorVer.totalCompras || 0)}</p>
+                                    <p className="text-2xl font-bold">{formatMonto(proveedorVer.totalCompras || 0)}</p>
                                     <p className="text-xs text-muted-foreground">Total en compras</p>
                                 </div>
                                 <div className="text-center p-3 bg-muted rounded-lg">

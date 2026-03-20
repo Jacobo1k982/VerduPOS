@@ -18,64 +18,37 @@ export async function POST(request: Request) {
                         name: 'Starter',
                         slug: 'starter',
                         description: 'Perfecto para comenzar tu verdulería',
-                        price: 199,
-                        annualPrice: 1990,
-                        currency: 'MXN',
+                        price: 7000,
+                        annualPrice: 70000,
+                        currency: 'CRC',
                         maxBranches: 1,
                         maxUsers: 2,
-                        maxProducts: 100,
+                        maxProducts: 1000,
                         maxCustomers: 500,
-                        features: JSON.stringify({
-                            pos: true,
-                            inventory: true,
-                            reports: 'basic',
-                            support: 'email'
-                        })
                     },
                     {
                         name: 'Pro',
                         slug: 'pro',
                         description: 'Para negocios en crecimiento',
-                        price: 499,
-                        annualPrice: 4990,
-                        currency: 'MXN',
+                        price: 18000,
+                        annualPrice: 180000,
+                        currency: 'CRC',
                         maxBranches: 3,
                         maxUsers: 10,
-                        maxProducts: 1000,
+                        maxProducts: 5000,
                         maxCustomers: 5000,
-                        features: JSON.stringify({
-                            pos: true,
-                            inventory: true,
-                            reports: 'advanced',
-                            support: 'phone',
-                            multiBranch: true,
-                            suppliers: true,
-                            customers: true
-                        })
                     },
                     {
                         name: 'Enterprise',
                         slug: 'enterprise',
                         description: 'Para cadenas y grandes operaciones',
-                        price: 999,
-                        annualPrice: 9990,
-                        currency: 'MXN',
+                        price: 45000,
+                        annualPrice: 450000,
+                        currency: 'CRC',
                         maxBranches: -1,
                         maxUsers: -1,
                         maxProducts: -1,
                         maxCustomers: -1,
-                        features: JSON.stringify({
-                            pos: true,
-                            inventory: true,
-                            reports: 'full',
-                            support: 'priority',
-                            multiBranch: true,
-                            suppliers: true,
-                            customers: true,
-                            api: true,
-                            integrations: true,
-                            whiteLabel: true
-                        })
                     }
                 ]
             })

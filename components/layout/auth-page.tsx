@@ -436,7 +436,8 @@ export function AuthPage() {
                 )}
 
                 <p className="text-center text-xs text-muted-foreground mt-6">
-                    VerduPOS v1.0 - Sistema POS para Verdulerías
+                    VerduPOS v1.0 - Sistema POS para Verdulerías<br />
+                    By jacana-dev - {new Date().getFullYear()}
                 </p>
             </div>
         </div>

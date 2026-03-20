@@ -20,26 +20,33 @@ import {
     X,
     Store,
     Wallet,
-    Bell
+    Bell,
+    DollarSign
 } from 'lucide-react'
 import { useAuthStore } from '@/stores/auth-store'
+import { useAppStore } from '@/stores/app-store'
+import { CURRENCIES, type CurrencyCode } from '@/lib/currency'
+import { MENU_ITEMS, canAccess, ROLE_LABELS } from '@/lib/permissions'
 
-const menuItems = [
-    { href: '/', label: 'Dashboard', icon: LayoutDashboard },
-    { href: '/pos', label: 'Punto de Venta', icon: ShoppingCart },
-    { href: '/products', label: 'Productos', icon: Package },
-    { href: '/inventory', label: 'Inventario', icon: Package },
-    { href: '/customers', label: 'Clientes', icon: Users },
-    { href: '/suppliers', label: 'Proveedores', icon: Truck },
-    { href: '/cash', label: 'Caja', icon: Wallet },
-    { href: '/reports', label: 'Reportes', icon: BarChart3 },
-    { href: '/settings', label: 'Configuración', icon: Settings },
-]
+const MENU_ICONS: Record<string, any> = {
+    '/':          LayoutDashboard,
+    '/pos':       ShoppingCart,
+    '/products':  Package,
+    '/inventory': Package,
+    '/customers': Users,
+    '/suppliers': Truck,
+    '/cash':      Wallet,
+    '/reports':   BarChart3,
+    '/settings':  Settings,
+}
+
+const CURRENCY_OPTIONS: CurrencyCode[] = ['CRC', 'USD']
 
 export function Sidebar() {
     const [isOpen, setIsOpen] = useState(false)
     const pathname = usePathname()
     const { user, logout } = useAuthStore()
+    const { currency, setCurrency } = useAppStore()
 
     const handleLogout = async () => {
         try {
@@ -93,9 +100,9 @@ export function Sidebar() {
                     {/* Navigation */}
                     <ScrollArea className="flex-1 px-3 py-4">
                         <nav className="space-y-1">
-                            {menuItems.map((item) => {
+                            {MENU_ITEMS.filter(item => canAccess(user?.role ?? 'cashier', item.minRole)).map((item) => {
                                 const isActive = pathname === item.href
-                                const Icon = item.icon
+                                const Icon = MENU_ICONS[item.href]
                                 return (
                                     <Link
                                         key={item.href}
@@ -116,6 +123,36 @@ export function Sidebar() {
                         </nav>
                     </ScrollArea>
 
+                    {/* Currency Selector */}
+                    <div className="px-4 py-3 border-t">
+                        <div className="flex items-center gap-2 mb-2">
+                            <DollarSign className="h-4 w-4 text-muted-foreground" />
+                            <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                                Moneda
+                            </span>
+                        </div>
+                        <div className="flex gap-2">
+                            {CURRENCY_OPTIONS.map((code) => {
+                                const cfg = CURRENCIES[code]
+                                return (
+                                    <button
+                                        key={code}
+                                        onClick={() => setCurrency(code)}
+                                        className={cn(
+                                            "flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md text-sm font-medium border transition-colors",
+                                            currency === code
+                                                ? "bg-primary text-primary-foreground border-primary"
+                                                : "bg-background text-muted-foreground border-border hover:border-primary hover:text-primary"
+                                        )}
+                                    >
+                                        <span className="font-bold">{cfg.symbol}</span>
+                                        <span>{code}</span>
+                                    </button>
+                                )
+                            })}
+                        </div>
+                    </div>
+
                     {/* User Info */}
                     <div className="border-t p-4">
                         <div className="flex items-center gap-3 mb-3">
@@ -126,15 +163,13 @@ export function Sidebar() {
                             </Avatar>
                             <div className="flex-1 min-w-0">
                                 <p className="text-sm font-medium truncate">{user?.name || 'Usuario'}</p>
-                                <p className="text-xs text-muted-foreground truncate">{user?.email}</p>
+                                <p className="text-xs text-muted-foreground truncate">
+                                    {ROLE_LABELS[user?.role as keyof typeof ROLE_LABELS] ?? user?.role}
+                                </p>
                             </div>
                         </div>
                         <div className="flex gap-2">
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                className="flex-1"
-                            >
+                            <Button variant="ghost" size="sm" className="flex-1">
                                 <Bell className="h-4 w-4 mr-1" />
                                 Alertas
                             </Button>

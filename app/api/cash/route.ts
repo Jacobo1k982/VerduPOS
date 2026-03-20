@@ -95,6 +95,9 @@ export async function POST(request: NextRequest) {
                     openingBalance: openingBalance || 0,
                     status: 'open',
                     notes
+                },
+                include: {
+                    user: { select: { id: true, name: true } }
                 }
             })
 
@@ -148,6 +151,36 @@ export async function POST(request: NextRequest) {
                 success: true,
                 data: updatedCashRegister
             })
+        }
+
+        if (action === 'deposit' || action === 'withdrawal') {
+            const { cashRegisterId, amount, reason } = body
+            if (!cashRegisterId || !amount) {
+                return NextResponse.json({ success: false, error: 'Datos incompletos' }, { status: 400 })
+            }
+            const cashRegister = await db.cashRegister.findFirst({
+                where: { id: cashRegisterId, branchId: branch, status: 'open' }
+            })
+            if (!cashRegister) {
+                return NextResponse.json({ success: false, error: 'Caja no encontrada' }, { status: 400 })
+            }
+            const parsed = parseFloat(amount) || 0
+            await db.cashMovement.create({
+                data: {
+                    cashRegisterId,
+                    type: action,
+                    amount: parsed,
+                    reason: reason || (action === 'deposit' ? 'Ingreso manual' : 'Retiro manual'),
+                }
+            })
+            // Update totalCash for deposits, subtract for withdrawals
+            if (action === 'deposit') {
+                await db.cashRegister.update({
+                    where: { id: cashRegisterId },
+                    data: { totalCash: { increment: parsed } }
+                })
+            }
+            return NextResponse.json({ success: true })
         }
 
         return NextResponse.json({

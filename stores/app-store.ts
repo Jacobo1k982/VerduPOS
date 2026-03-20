@@ -1,5 +1,7 @@
 import { create } from 'zustand'
+import { persist } from 'zustand/middleware'
 import type { Branch, Category, Product, CashRegister } from '@/types'
+import type { CurrencyCode } from '@/lib/currency'
 
 interface AppState {
     // Current context
@@ -14,6 +16,10 @@ interface AppState {
     // UI State
     sidebarOpen: boolean
     posMode: 'sale' | 'return'
+
+    // Currency
+    currency: CurrencyCode
+    setCurrency: (currency: CurrencyCode) => void
 
     // Actions
     setCurrentBranch: (branch: Branch | null) => void
@@ -30,26 +36,43 @@ interface AppState {
     getProductsByCategory: (categoryId: string) => Product[]
 }
 
-export const useAppStore = create<AppState>((set, get) => ({
-    currentBranch: null,
-    currentCashRegister: null,
-    categories: [],
-    products: [],
-    lowStockProducts: [],
-    sidebarOpen: true,
-    posMode: 'sale',
+export const useAppStore = create<AppState>()(
+    persist(
+        (set, get) => ({
+            currentBranch: null,
+            currentCashRegister: null,
+            categories: [],
+            products: [],
+            lowStockProducts: [],
+            sidebarOpen: true,
+            posMode: 'sale',
 
-    setCurrentBranch: (branch) => set({ currentBranch: branch }),
-    setCurrentCashRegister: (cashRegister) => set({ currentCashRegister: cashRegister }),
-    setCategories: (categories) => set({ categories }),
-    setProducts: (products) => set({ products }),
-    setLowStockProducts: (products) => set({ lowStockProducts: products }),
-    setSidebarOpen: (open) => set({ sidebarOpen: open }),
-    setPosMode: (mode) => set({ posMode: mode }),
+            // Default: Colón costarricense
+            currency: 'CRC',
+            setCurrency: (currency) => set({ currency }),
 
-    getProductById: (id) => get().products.find(p => p.id === id),
+            setCurrentBranch: (branch) => set({ currentBranch: branch }),
+            setCurrentCashRegister: (cashRegister) => set({ currentCashRegister: cashRegister }),
+            setCategories: (categories) => set({ categories }),
+            setProducts: (products) => set({ products }),
+            setLowStockProducts: (products) => set({ lowStockProducts: products }),
+            setSidebarOpen: (open) => set({ sidebarOpen: open }),
+            setPosMode: (mode) => set({ posMode: mode }),
 
-    getProductByBarcode: (barcode) => get().products.find(p => p.barcode === barcode),
-
-    getProductsByCategory: (categoryId) => get().products.filter(p => p.categoryId === categoryId),
-}))
+            getProductById: (id) => get().products.find(p => p.id === id),
+            getProductByBarcode: (barcode) => get().products.find(p => p.barcode === barcode),
+            getProductsByCategory: (categoryId) => get().products.filter(p => p.categoryId === categoryId),
+        }),
+        {
+            name: 'verdupos-app',
+            // Solo persiste la moneda seleccionada (no datos de sesión)
+            partialize: (state) => ({ currency: state.currency }),
+            // Si el valor persistido no es válido, usa CRC
+            onRehydrateStorage: () => (state) => {
+                if (state && !(['CRC', 'USD'] as const).includes(state.currency)) {
+                    state.currency = 'CRC'
+                }
+            },
+        }
+    )
+)

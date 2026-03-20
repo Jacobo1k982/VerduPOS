@@ -22,6 +22,21 @@ export default function RootLayout({
   return (
     <html lang="es" suppressHydrationWarning>
       <body className={`${inter.variable} font-sans antialiased`}>
+        {/* Sanitize persisted currency — ensures CRC if nothing valid is stored */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `
+              try {
+                var s = JSON.parse(localStorage.getItem('verdupos-app') || '{}');
+                if (!s.state || !['CRC','USD'].includes(s.state.currency)) {
+                  if (!s.state) s.state = {};
+                  s.state.currency = 'CRC';
+                  localStorage.setItem('verdupos-app', JSON.stringify(s));
+                }
+              } catch(e) {}
+            `,
+          }}
+        />
         <ThemeProvider
           attribute="class"
           defaultTheme="system"

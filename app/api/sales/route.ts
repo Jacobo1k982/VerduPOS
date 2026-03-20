@@ -187,6 +187,18 @@ export async function POST(request: NextRequest) {
         const taxAmount = (taxableAmount * taxRate) / 100
         const total = taxableAmount + taxAmount
 
+        // ── Verificar caja abierta (antes de crear la venta) ─────────────
+        const openCashRegister = await db.cashRegister.findFirst({
+            where: { branchId: branch, status: 'open' }
+        })
+
+        if (!openCashRegister) {
+            return NextResponse.json({
+                success: false,
+                error: 'No hay caja abierta. Abrí la caja antes de realizar ventas.'
+            }, { status: 400 })
+        }
+
         // Generate receipt number
         const today = new Date()
         const todayStr = today.toISOString().split('T')[0].replace(/-/g, '')
@@ -224,7 +236,7 @@ export async function POST(request: NextRequest) {
                     create: payments.map((p: Record<string, unknown>) => ({
                         method: p.method,
                         amount: parseFloat(p.amount as string) || 0,
-                        reference: p.reference,
+                        reference: (p.sinpeRef as string) || (p.reference as string) || null,
                         tendered: p.tendered ? parseFloat(p.tendered as string) : null,
                         change: p.change ? parseFloat(p.change as string) : null,
                         status: 'completed'
@@ -251,25 +263,26 @@ export async function POST(request: NextRequest) {
             })
         }
 
-        // Update cash register if exists
-        const openCashRegister = await db.cashRegister.findFirst({
-            where: {
-                branchId: branch,
-                status: 'open'
-            }
-        })
-
+        // ── Actualizar caja abierta ─────────────────────────────────────
         if (openCashRegister) {
             const cashPayment = payments.find((p: Record<string, unknown>) => p.method === 'cash')
             const cardPayment = payments.find((p: Record<string, unknown>) => p.method === 'card')
+            const transferPayment = payments.find((p: Record<string, unknown>) => p.method === 'transfer')
 
+            const updateData: Record<string, unknown> = {
+                totalSales: { increment: total },
+                totalCash: { increment: cashPayment ? parseFloat(cashPayment.amount as string) || 0 : 0 },
+                totalCard: { increment: cardPayment ? parseFloat(cardPayment.amount as string) || 0 : 0 },
+            }
+            // totalTransfer only if column exists (requires: npx prisma db push)
+            if (transferPayment) {
+                try {
+                    updateData.totalTransfer = { increment: parseFloat(transferPayment.amount as string) || 0 }
+                } catch { /* column may not exist yet */ }
+            }
             await db.cashRegister.update({
                 where: { id: openCashRegister.id },
-                data: {
-                    totalSales: { increment: total },
-                    totalCash: { increment: cashPayment ? parseFloat(cashPayment.amount as string) || 0 : 0 },
-                    totalCard: { increment: cardPayment ? parseFloat(cardPayment.amount as string) || 0 : 0 }
-                }
+                data: updateData as any
             })
 
             // Create cash movement for cash payment
@@ -290,10 +303,11 @@ export async function POST(request: NextRequest) {
             data: sale
         })
     } catch (error) {
-        console.error('Create sale error:', error)
+        const msg = error instanceof Error ? error.message : String(error)
+        console.error('Create sale error:', msg, error)
         return NextResponse.json({
             success: false,
-            error: 'Error al crear venta'
+            error: process.env.NODE_ENV === 'development' ? msg : 'Error al crear venta'
         }, { status: 500 })
     }
 }

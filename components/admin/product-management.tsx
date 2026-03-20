@@ -5,14 +5,16 @@
 // CRUD completo de productos
 // ==========================================
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
     Plus,
     Pencil,
     Trash2,
     Search,
     Package,
-    Scale
+    Scale,
+    ImagePlus,
+    X as XIcon
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -52,29 +54,36 @@ import {
 } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
-import type { Producto, Categoria } from '@/types';
+import { useCurrency } from '@/hooks/use-currency';
+import type { Product, Category } from '@/types';
+
+// Product with stock included (returned by the API transform)
+type ProductWithStock = Product & { stock: number };
 
 export function ProductManagement() {
-    const [productos, setProductos] = useState<Producto[]>([]);
-    const [categorias, setCategorias] = useState<Categoria[]>([]);
+    const { format: formatMonto } = useCurrency();
+    const [productos, setProductos] = useState<ProductWithStock[]>([]);
+    const [categorias, setCategorias] = useState<Category[]>([]);
     const [loading, setLoading] = useState(true);
     const [busqueda, setBusqueda] = useState('');
     const [dialogoAbierto, setDialogoAbierto] = useState(false);
-    const [productoEditar, setProductoEditar] = useState<Producto | null>(null);
-    const [productoEliminar, setProductoEliminar] = useState<Producto | null>(null);
+    const [productoEditar, setProductoEditar] = useState<ProductWithStock | null>(null);
+    const [productoEliminar, setProductoEliminar] = useState<ProductWithStock | null>(null);
 
-    // Formulario
+    // Formulario — campos alineados con el tipo Product real de la API
     const [formData, setFormData] = useState({
-        nombre: '',
-        codigo: '',
-        descripcion: '',
-        precioVenta: '',
-        precioCosto: '',
-        unidad: 'unidad' as 'unidad' | 'kg' | 'gramos',
-        stock: '',
-        stockMinimo: '5',
-        categoriaId: ''
+        name: '',
+        sku: '',
+        description: '',
+        salePrice: '',
+        costPrice: '',
+        unit: 'piece' as 'piece' | 'kg' | 'lb' | 'bunch' | 'pack',
+        minStock: '5',
+        categoryId: '',
+        image: '' as string,
+        taxRate: 0 as 0 | 1 | 2 | 13
     });
+    const fileInputRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
         fetchProductos();
@@ -84,7 +93,7 @@ export function ProductManagement() {
     const fetchProductos = async () => {
         setLoading(true);
         try {
-            const res = await fetch('/api/productos?activos=true');
+            const res = await fetch('/api/products?includeStock=true');
             const data = await res.json();
             if (data.success) {
                 setProductos(data.data);
@@ -98,72 +107,76 @@ export function ProductManagement() {
 
     const fetchCategorias = async () => {
         try {
-            const res = await fetch('/api/categorias');
+            const res = await fetch('/api/categories');
             const data = await res.json();
             if (data.success) {
                 setCategorias(data.data);
             }
         } catch (error) {
-            console.error('Error al cargar categorías:', error);
+            console.error('Error al cargar categorias:', error);
         }
     };
 
     const abrirDialogoNuevo = () => {
         setProductoEditar(null);
         setFormData({
-            nombre: '',
-            codigo: '',
-            descripcion: '',
-            precioVenta: '',
-            precioCosto: '',
-            unidad: 'unidad',
-            stock: '',
-            stockMinimo: '5',
-            categoriaId: ''
+            name: '',
+            sku: '',
+            description: '',
+            salePrice: '',
+            costPrice: '',
+            unit: 'piece',
+            minStock: '5',
+            categoryId: '',
+            image: '',
+            taxRate: 0
         });
         setDialogoAbierto(true);
     };
 
-    const abrirDialogoEditar = (producto: Producto) => {
+    const abrirDialogoEditar = (producto: ProductWithStock) => {
         setProductoEditar(producto);
         setFormData({
-            nombre: producto.nombre,
-            codigo: producto.codigo || '',
-            descripcion: producto.descripcion || '',
-            precioVenta: producto.precioVenta.toString(),
-            precioCosto: producto.precioCosto.toString(),
-            unidad: producto.unidad,
-            stock: producto.stock.toString(),
-            stockMinimo: producto.stockMinimo.toString(),
-            categoriaId: producto.categoriaId || ''
+            name: producto.name,
+            sku: producto.sku || '',
+            description: producto.description || '',
+            salePrice: producto.salePrice.toString(),
+            costPrice: producto.costPrice.toString(),
+            unit: producto.unit,
+            minStock: producto.minStock.toString(),
+            categoryId: producto.categoryId || '',
+            image: producto.image || '',
+            taxRate: (producto.taxRate as 0|1|2|13) || 0
         });
         setDialogoAbierto(true);
     };
 
     const guardarProducto = async () => {
-        // Validaciones
-        if (!formData.nombre || !formData.precioVenta) {
-            toast.error('Nombre y precio son requeridos');
+        if (!formData.name || !formData.salePrice) {
+            toast.error('Nombre y precio de venta son requeridos');
             return;
         }
 
         try {
-            const url = '/api/productos';
             const method = productoEditar ? 'PUT' : 'POST';
-            const body = productoEditar
-                ? { id: productoEditar.id, ...formData }
-                : formData;
+            const body = {
+                ...(productoEditar ? { id: productoEditar.id } : {}),
+                name: formData.name,
+                sku: formData.sku || undefined,
+                description: formData.description || undefined,
+                salePrice: parseFloat(formData.salePrice),
+                costPrice: parseFloat(formData.costPrice) || 0,
+                unit: formData.unit,
+                minStock: parseFloat(formData.minStock) || 5,
+                categoryId: formData.categoryId || undefined,
+                image: formData.image || null,
+                taxRate: formData.taxRate,
+            };
 
-            const res = await fetch(url, {
+            const res = await fetch('/api/products', {
                 method,
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    ...body,
-                    precioVenta: parseFloat(formData.precioVenta),
-                    precioCosto: parseFloat(formData.precioCosto) || 0,
-                    stock: parseFloat(formData.stock) || 0,
-                    stockMinimo: parseFloat(formData.stockMinimo) || 5
-                })
+                body: JSON.stringify(body)
             });
 
             const data = await res.json();
@@ -184,7 +197,7 @@ export function ProductManagement() {
         if (!productoEliminar) return;
 
         try {
-            const res = await fetch(`/api/productos?id=${productoEliminar.id}`, {
+            const res = await fetch(`/api/products?id=${productoEliminar.id}`, {
                 method: 'DELETE'
             });
             const data = await res.json();
@@ -201,10 +214,43 @@ export function ProductManagement() {
         }
     };
 
+    const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+
+        // Max 2MB
+        if (file.size > 2 * 1024 * 1024) {
+            toast.error('La imagen no puede superar 2MB');
+            return;
+        }
+
+        const reader = new FileReader();
+        reader.onloadend = () => {
+            setFormData(prev => ({ ...prev, image: reader.result as string }));
+        };
+        reader.readAsDataURL(file);
+    };
+
+    const removeImage = () => {
+        setFormData(prev => ({ ...prev, image: '' }));
+        if (fileInputRef.current) fileInputRef.current.value = '';
+    };
+
+
+    // Defensivo: filtra solo productos con name definido
     const productosFiltrados = productos.filter(p =>
-        p.nombre.toLowerCase().includes(busqueda.toLowerCase()) ||
-        p.codigo?.toLowerCase().includes(busqueda.toLowerCase())
+        (p.name ?? '').toLowerCase().includes(busqueda.toLowerCase()) ||
+        (p.sku ?? '').toLowerCase().includes(busqueda.toLowerCase())
     );
+
+    const unitLabel = (unit: string) => {
+        const labels: Record<string, string> = {
+            piece: 'Unidad', kg: 'Kilogramo', lb: 'Libra', bunch: 'Manojo', pack: 'Paquete',
+        };
+        return labels[unit] ?? unit;
+    };
+
+    const isWeightUnit = (unit: string) => unit === 'kg' || unit === 'lb';
 
     return (
         <Card>
@@ -217,11 +263,10 @@ export function ProductManagement() {
                     </Button>
                 </div>
 
-                {/* Barra de búsqueda */}
                 <div className="relative mt-4">
                     <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                     <Input
-                        placeholder="Buscar producto..."
+                        placeholder="Buscar por nombre o SKU..."
                         value={busqueda}
                         onChange={(e) => setBusqueda(e.target.value)}
                         className="pl-10"
@@ -256,60 +301,56 @@ export function ProductManagement() {
                                     </TableRow>
                                 ) : (
                                     productosFiltrados.map((producto) => (
-                                        <TableRow key={producto.id}>
-                                            <TableCell>
-                                                <div className="flex items-center gap-3">
-                                                    <div className="w-10 h-10 bg-muted rounded-lg flex items-center justify-center">
-                                                        {producto.imagen ? (
-                                                            <img src={producto.imagen} alt={producto.nombre} className="w-full h-full object-cover rounded-lg" />
+                                        <TableRow key={producto.id} className="h-12">
+                                            <TableCell className="py-1.5">
+                                                <div className="flex items-center gap-2">
+                                                    <div className="w-8 h-8 bg-muted rounded flex items-center justify-center flex-shrink-0">
+                                                        {producto.image ? (
+                                                            <img src={producto.image} alt={producto.name} className="w-full h-full object-cover rounded-lg" />
                                                         ) : (
-                                                            <Package className="w-5 h-5 text-muted-foreground" />
+                                                            <Package className="w-4 h-4 text-muted-foreground" />
                                                         )}
                                                     </div>
                                                     <div>
-                                                        <p className="font-medium">{producto.nombre}</p>
-                                                        {producto.codigo && (
-                                                            <p className="text-xs text-muted-foreground">{producto.codigo}</p>
+                                                        <p className="text-sm font-medium leading-tight">{producto.name}</p>
+                                                        {producto.sku && (
+                                                            <p className="text-xs text-muted-foreground">{producto.sku}</p>
                                                         )}
                                                     </div>
                                                 </div>
                                             </TableCell>
-                                            <TableCell>
-                                                {producto.categoria && (
-                                                    <Badge
-                                                        style={{ backgroundColor: producto.categoria.color, color: 'white' }}
-                                                    >
-                                                        {producto.categoria.nombre}
+                                            <TableCell className="py-1.5">
+                                                {producto.category && (
+                                                    <Badge style={{ backgroundColor: producto.category.color ?? undefined, color: 'white' }}>
+                                                        {producto.category.name}
                                                     </Badge>
                                                 )}
                                             </TableCell>
-                                            <TableCell className="font-medium">
-                                                ₡{producto.precioVenta.toLocaleString('es-CR')}
+                                            <TableCell className="py-1.5 font-medium">
+                                                {formatMonto(producto.salePrice)}
                                             </TableCell>
-                                            <TableCell>
-                                                <span className={producto.stock <= producto.stockMinimo ? 'text-red-600 font-medium' : ''}>
-                                                    {producto.stock.toFixed(producto.unidad === 'unidad' ? 0 : 1)}
-                                                    {producto.stock <= producto.stockMinimo && (
+                                            <TableCell className="py-1.5">
+                                                <span className={producto.stock <= producto.minStock ? 'text-red-600 font-medium' : ''}>
+                                                    {isWeightUnit(producto.unit)
+                                                        ? producto.stock.toFixed(1)
+                                                        : producto.stock}
+                                                    {producto.stock <= producto.minStock && (
                                                         <Badge variant="destructive" className="ml-2 text-xs">Bajo</Badge>
                                                     )}
                                                 </span>
                                             </TableCell>
-                                            <TableCell>
+                                            <TableCell className="py-1.5">
                                                 <div className="flex items-center gap-1">
-                                                    {producto.unidad === 'kg' || producto.unidad === 'gramos' ? (
+                                                    {isWeightUnit(producto.unit) ? (
                                                         <Scale className="w-4 h-4 text-muted-foreground" />
                                                     ) : (
                                                         <Package className="w-4 h-4 text-muted-foreground" />
                                                     )}
-                                                    <span className="capitalize">{producto.unidad}</span>
+                                                    <span>{unitLabel(producto.unit)}</span>
                                                 </div>
                                             </TableCell>
-                                            <TableCell className="text-right">
-                                                <Button
-                                                    variant="ghost"
-                                                    size="icon"
-                                                    onClick={() => abrirDialogoEditar(producto)}
-                                                >
+                                            <TableCell className="py-1.5 text-right">
+                                                <Button variant="ghost" size="icon" onClick={() => abrirDialogoEditar(producto)}>
                                                     <Pencil className="w-4 h-4" />
                                                 </Button>
                                                 <Button
@@ -330,50 +371,46 @@ export function ProductManagement() {
                 )}
             </CardContent>
 
-            {/* Diálogo de crear/editar */}
+            {/* Dialogo crear/editar */}
             <Dialog open={dialogoAbierto} onOpenChange={setDialogoAbierto}>
-                <DialogContent className="max-w-md">
+                <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
                     <DialogHeader>
-                        <DialogTitle>
-                            {productoEditar ? 'Editar Producto' : 'Nuevo Producto'}
-                        </DialogTitle>
-                        <DialogDescription>
-                            Complete los datos del producto
-                        </DialogDescription>
+                        <DialogTitle>{productoEditar ? 'Editar Producto' : 'Nuevo Producto'}</DialogTitle>
+                        <DialogDescription>Complete los datos del producto</DialogDescription>
                     </DialogHeader>
 
                     <div className="grid gap-4 py-4">
                         <div className="grid gap-2">
-                            <Label htmlFor="nombre">Nombre *</Label>
+                            <Label htmlFor="name">Nombre *</Label>
                             <Input
-                                id="nombre"
-                                value={formData.nombre}
-                                onChange={(e) => setFormData({ ...formData, nombre: e.target.value })}
+                                id="name"
+                                value={formData.name}
+                                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                             />
                         </div>
 
                         <div className="grid grid-cols-2 gap-4">
                             <div className="grid gap-2">
-                                <Label htmlFor="codigo">Código</Label>
+                                <Label htmlFor="sku">Código / SKU</Label>
                                 <Input
-                                    id="codigo"
-                                    value={formData.codigo}
-                                    onChange={(e) => setFormData({ ...formData, codigo: e.target.value })}
+                                    id="sku"
+                                    value={formData.sku}
+                                    onChange={(e) => setFormData({ ...formData, sku: e.target.value })}
                                 />
                             </div>
                             <div className="grid gap-2">
-                                <Label htmlFor="unidad">Unidad</Label>
+                                <Label htmlFor="unit">Unidad</Label>
                                 <Select
-                                    value={formData.unidad}
-                                    onValueChange={(v) => setFormData({ ...formData, unidad: v as any })}
+                                    value={formData.unit}
+                                    onValueChange={(v) => setFormData({ ...formData, unit: v as typeof formData.unit })}
                                 >
-                                    <SelectTrigger>
-                                        <SelectValue />
-                                    </SelectTrigger>
+                                    <SelectTrigger><SelectValue /></SelectTrigger>
                                     <SelectContent>
-                                        <SelectItem value="unidad">Unidad</SelectItem>
+                                        <SelectItem value="piece">Unidad</SelectItem>
                                         <SelectItem value="kg">Kilogramo</SelectItem>
-                                        <SelectItem value="gramos">Gramos</SelectItem>
+                                        <SelectItem value="lb">Libra</SelectItem>
+                                        <SelectItem value="bunch">Manojo</SelectItem>
+                                        <SelectItem value="pack">Paquete</SelectItem>
                                     </SelectContent>
                                 </Select>
                             </div>
@@ -381,60 +418,100 @@ export function ProductManagement() {
 
                         <div className="grid grid-cols-2 gap-4">
                             <div className="grid gap-2">
-                                <Label htmlFor="precioVenta">Precio Venta *</Label>
+                                <Label htmlFor="salePrice">Precio Venta *</Label>
                                 <Input
-                                    id="precioVenta"
+                                    id="salePrice"
                                     type="number"
-                                    value={formData.precioVenta}
-                                    onChange={(e) => setFormData({ ...formData, precioVenta: e.target.value })}
+                                    value={formData.salePrice}
+                                    onChange={(e) => setFormData({ ...formData, salePrice: e.target.value })}
                                 />
                             </div>
                             <div className="grid gap-2">
-                                <Label htmlFor="precioCosto">Precio Costo</Label>
+                                <Label htmlFor="costPrice">Precio Costo</Label>
                                 <Input
-                                    id="precioCosto"
+                                    id="costPrice"
                                     type="number"
-                                    value={formData.precioCosto}
-                                    onChange={(e) => setFormData({ ...formData, precioCosto: e.target.value })}
+                                    value={formData.costPrice}
+                                    onChange={(e) => setFormData({ ...formData, costPrice: e.target.value })}
                                 />
                             </div>
                         </div>
 
-                        <div className="grid grid-cols-2 gap-4">
-                            <div className="grid gap-2">
-                                <Label htmlFor="stock">Stock</Label>
-                                <Input
-                                    id="stock"
-                                    type="number"
-                                    value={formData.stock}
-                                    onChange={(e) => setFormData({ ...formData, stock: e.target.value })}
-                                />
-                            </div>
-                            <div className="grid gap-2">
-                                <Label htmlFor="stockMinimo">Stock Mínimo</Label>
-                                <Input
-                                    id="stockMinimo"
-                                    type="number"
-                                    value={formData.stockMinimo}
-                                    onChange={(e) => setFormData({ ...formData, stockMinimo: e.target.value })}
-                                />
-                            </div>
+
+                        <div className="grid gap-2">
+                            <Label>IVA del producto</Label>
+                            <Select
+                                value={String(formData.taxRate)}
+                                onValueChange={(v) => setFormData({ ...formData, taxRate: Number(v) as 0|1|2|13 })}
+                            >
+                                <SelectTrigger><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="0">Exento (0%)</SelectItem>
+                                    <SelectItem value="1">Canasta básica (1%)</SelectItem>
+                                    <SelectItem value="2">Medicamentos / otros (2%)</SelectItem>
+                                    <SelectItem value="13">General (13%)</SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </div>
+
+                        {/* Imagen del producto */}
+                        <div className="grid gap-2">
+                            <Label>Imagen del producto</Label>
+                            <input
+                                ref={fileInputRef}
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp"
+                                className="hidden"
+                                onChange={handleImageChange}
+                            />
+                            {formData.image ? (
+                                <div className="relative w-full h-40 rounded-lg overflow-hidden border bg-muted">
+                                    <img
+                                        src={formData.image}
+                                        alt="Vista previa"
+                                        className="w-full h-full object-cover"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={removeImage}
+                                        className="absolute top-2 right-2 bg-black/60 hover:bg-black/80 text-white rounded-full p-1 transition-colors"
+                                    >
+                                        <XIcon className="w-4 h-4" />
+                                    </button>
+                                </div>
+                            ) : (
+                                <button
+                                    type="button"
+                                    onClick={() => fileInputRef.current?.click()}
+                                    className="flex flex-col items-center justify-center gap-2 w-full h-32 rounded-lg border-2 border-dashed border-border hover:border-primary hover:bg-primary/5 transition-colors text-muted-foreground hover:text-primary"
+                                >
+                                    <ImagePlus className="w-8 h-8" />
+                                    <span className="text-sm font-medium">Subir imagen</span>
+                                    <span className="text-xs">PNG, JPG, WEBP · máx. 2MB</span>
+                                </button>
+                            )}
                         </div>
 
                         <div className="grid gap-2">
-                            <Label htmlFor="categoria">Categoría</Label>
+                            <Label htmlFor="minStock">Stock Mínimo</Label>
+                            <Input
+                                id="minStock"
+                                type="number"
+                                value={formData.minStock}
+                                onChange={(e) => setFormData({ ...formData, minStock: e.target.value })}
+                            />
+                        </div>
+
+                        <div className="grid gap-2">
+                            <Label>Categoría</Label>
                             <Select
-                                value={formData.categoriaId}
-                                onValueChange={(v) => setFormData({ ...formData, categoriaId: v })}
+                                value={formData.categoryId}
+                                onValueChange={(v) => setFormData({ ...formData, categoryId: v })}
                             >
-                                <SelectTrigger>
-                                    <SelectValue placeholder="Seleccionar categoría" />
-                                </SelectTrigger>
+                                <SelectTrigger><SelectValue placeholder="Seleccionar categoría" /></SelectTrigger>
                                 <SelectContent>
                                     {categorias.map((cat) => (
-                                        <SelectItem key={cat.id} value={cat.id}>
-                                            {cat.nombre}
-                                        </SelectItem>
+                                        <SelectItem key={cat.id} value={cat.id}>{cat.name}</SelectItem>
                                     ))}
                                 </SelectContent>
                             </Select>
@@ -442,11 +519,7 @@ export function ProductManagement() {
                     </div>
 
                     <div className="flex gap-2">
-                        <Button
-                            variant="outline"
-                            className="flex-1"
-                            onClick={() => setDialogoAbierto(false)}
-                        >
+                        <Button variant="outline" className="flex-1" onClick={() => setDialogoAbierto(false)}>
                             Cancelar
                         </Button>
                         <Button className="flex-1" onClick={guardarProducto}>
@@ -456,14 +529,13 @@ export function ProductManagement() {
                 </DialogContent>
             </Dialog>
 
-            {/* Diálogo de confirmar eliminación */}
+            {/* Dialogo confirmar eliminacion */}
             <AlertDialog open={!!productoEliminar} onOpenChange={() => setProductoEliminar(null)}>
                 <AlertDialogContent>
                     <AlertDialogHeader>
-                        <AlertDialogTitle>¿Eliminar producto?</AlertDialogTitle>
+                        <AlertDialogTitle>Eliminar producto?</AlertDialogTitle>
                         <AlertDialogDescription>
-                            Esta acción eliminará el producto "{productoEliminar?.nombre}".
-                            No se puede deshacer.
+                            Esta accion eliminara el producto &quot;{productoEliminar?.name}&quot;. No se puede deshacer.
                         </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>

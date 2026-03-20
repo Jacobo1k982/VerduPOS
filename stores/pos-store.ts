@@ -14,13 +14,15 @@ interface POSState {
     addItem: (product: Product, quantity?: number, weight?: number) => void
     updateItemQuantity: (productId: string, quantity: number) => void
     updateItemWeight: (productId: string, weight: number) => void
+    updateItemDiscount: (productId: string, percent: number, amount: number) => void
+    updateItemNote: (productId: string, note: string) => void
     removeItem: (productId: string) => void
     clearCart: () => void
 
     // Customer
     setCustomer: (customer: Customer | null) => void
 
-    // Discount
+    // Discount (whole sale)
     setDiscountAmount: (amount: number) => void
     setDiscountPercent: (percent: number) => void
     setDiscountReason: (reason: string) => void
@@ -30,8 +32,9 @@ interface POSState {
 
     // Computed
     getSubtotal: () => number
-    getTaxAmount: (taxRate: number) => number
-    getTotal: (taxRate: number) => number
+    getTaxBreakdown: () => { rate: number; base: number; tax: number }[]
+    getTotalTax: () => number
+    getTotal: () => number
 }
 
 export const usePOSStore = create<POSState>()(
@@ -46,19 +49,14 @@ export const usePOSStore = create<POSState>()(
 
             addItem: (product, quantity = 1, weight) => {
                 const cart = get().cart
-                const existingItem = cart.find(item => item.product.id === product.id)
+                const existing = cart.find(i => i.product.id === product.id)
 
-                if (existingItem) {
+                if (existing) {
                     set({
-                        cart: cart.map(item =>
-                            item.product.id === product.id
-                                ? {
-                                    ...item,
-                                    quantity: item.quantity + quantity,
-                                    weight: weight ?? item.weight,
-                                    total: calculateItemTotal(product, item.quantity + quantity, weight ?? item.weight, 0, 0)
-                                }
-                                : item
+                        cart: cart.map(i =>
+                            i.product.id === product.id
+                                ? { ...i, quantity: i.quantity + quantity, total: calcTotal(product, i.quantity + quantity, weight ?? i.weight, i.discountPercent, i.discountAmount) }
+                                : i
                         )
                     })
                 } else {
@@ -69,7 +67,8 @@ export const usePOSStore = create<POSState>()(
                         discountPercent: 0,
                         discountAmount: 0,
                         weight,
-                        total: calculateItemTotal(product, quantity, weight, 0, 0)
+                        notes: '',
+                        total: calcTotal(product, quantity, weight, 0, 0)
                     }
                     set({ cart: [...cart, newItem] })
                 }
@@ -77,20 +76,13 @@ export const usePOSStore = create<POSState>()(
 
             updateItemQuantity: (productId, quantity) => {
                 const cart = get().cart
-                const item = cart.find(i => i.product.id === productId)
-                if (!item) return
-
                 if (quantity <= 0) {
                     set({ cart: cart.filter(i => i.product.id !== productId) })
                 } else {
                     set({
                         cart: cart.map(i =>
                             i.product.id === productId
-                                ? {
-                                    ...i,
-                                    quantity,
-                                    total: calculateItemTotal(i.product, quantity, i.weight, i.discountPercent, i.discountAmount)
-                                }
+                                ? { ...i, quantity, total: calcTotal(i.product, quantity, i.weight, i.discountPercent, i.discountAmount) }
                                 : i
                         )
                     })
@@ -98,64 +90,77 @@ export const usePOSStore = create<POSState>()(
             },
 
             updateItemWeight: (productId, weight) => {
-                const cart = get().cart
                 set({
-                    cart: cart.map(i =>
+                    cart: get().cart.map(i =>
                         i.product.id === productId
-                            ? {
-                                ...i,
-                                weight,
-                                quantity: weight,
-                                total: calculateItemTotal(i.product, weight, weight, i.discountPercent, i.discountAmount)
-                            }
+                            ? { ...i, weight, quantity: weight, total: calcTotal(i.product, weight, weight, i.discountPercent, i.discountAmount) }
                             : i
                     )
                 })
             },
 
-            removeItem: (productId) => {
-                set({ cart: get().cart.filter(item => item.product.id !== productId) })
-            },
-
-            clearCart: () => {
+            updateItemDiscount: (productId, percent, amount) => {
                 set({
-                    cart: [],
-                    customer: null,
-                    discountAmount: 0,
-                    discountPercent: 0,
-                    discountReason: '',
-                    notes: ''
+                    cart: get().cart.map(i =>
+                        i.product.id === productId
+                            ? { ...i, discountPercent: percent, discountAmount: amount, total: calcTotal(i.product, i.quantity, i.weight, percent, amount) }
+                            : i
+                    )
                 })
             },
 
-            setCustomer: (customer) => set({ customer }),
+            updateItemNote: (productId, note) => {
+                set({
+                    cart: get().cart.map(i =>
+                        i.product.id === productId ? { ...i, notes: note } : i
+                    )
+                })
+            },
 
+            removeItem: (productId) => set({ cart: get().cart.filter(i => i.product.id !== productId) }),
+
+            clearCart: () => set({ cart: [], customer: null, discountAmount: 0, discountPercent: 0, discountReason: '', notes: '' }),
+
+            setCustomer: (customer) => set({ customer }),
             setDiscountAmount: (amount) => set({ discountAmount: amount, discountPercent: 0 }),
             setDiscountPercent: (percent) => set({ discountPercent: percent, discountAmount: 0 }),
             setDiscountReason: (reason) => set({ discountReason: reason }),
-
             setNotes: (notes) => set({ notes }),
 
             getSubtotal: () => {
                 const { cart, discountPercent } = get()
-                const subtotal = cart.reduce((sum, item) => sum + item.total, 0)
-                if (discountPercent > 0) {
-                    return subtotal * (1 - discountPercent / 100)
+                const raw = cart.reduce((s, i) => s + i.total, 0)
+                return discountPercent > 0 ? raw * (1 - discountPercent / 100) : raw
+            },
+
+            // Returns tax grouped by rate, base is the taxable amount for that rate
+            getTaxBreakdown: () => {
+                const { cart, discountAmount, discountPercent } = get()
+                const subtotal = cart.reduce((s, i) => s + i.total, 0)
+                const discFactor = discountPercent > 0 ? (1 - discountPercent / 100) : 1
+                // proportional discount amount per item
+                const totalBeforeDisc = subtotal || 1
+
+                const groups: Record<number, number> = {}
+                for (const item of cart) {
+                    const rate = item.product.taxRate ?? 0
+                    const itemBase = item.total * discFactor - (discountAmount * (item.total / totalBeforeDisc))
+                    groups[rate] = (groups[rate] ?? 0) + Math.max(0, itemBase)
                 }
-                return subtotal
+                return Object.entries(groups).map(([rate, base]) => ({
+                    rate: Number(rate),
+                    base: Math.round(base * 100) / 100,
+                    tax: Math.round(base * (Number(rate) / 100) * 100) / 100
+                }))
             },
 
-            getTaxAmount: (taxRate) => {
-                const subtotal = get().getSubtotal()
-                const { discountAmount } = get()
-                return ((subtotal - discountAmount) * taxRate) / 100
-            },
+            getTotalTax: () => get().getTaxBreakdown().reduce((s, g) => s + g.tax, 0),
 
-            getTotal: (taxRate) => {
-                const subtotal = get().getSubtotal()
+            getTotal: () => {
                 const { discountAmount } = get()
-                const tax = get().getTaxAmount(taxRate)
-                return subtotal - discountAmount + tax
+                const subtotal = get().getSubtotal()
+                const tax = get().getTotalTax()
+                return Math.round((subtotal - discountAmount + tax) * 100) / 100
             }
         }),
         {
@@ -171,27 +176,11 @@ export const usePOSStore = create<POSState>()(
     )
 )
 
-// Helper function to calculate item total
-function calculateItemTotal(
-    product: Product,
-    quantity: number,
-    weight?: number,
-    discountPercent: number = 0,
-    discountAmount: number = 0
-): number {
-    let baseTotal = quantity * product.salePrice
-
-    // For weight-based products
-    if (weight && (product.unit === 'kg' || product.unit === 'lb')) {
-        baseTotal = weight * product.salePrice
-    }
-
-    // Apply discount
-    if (discountPercent > 0) {
-        baseTotal = baseTotal * (1 - discountPercent / 100)
-    }
-
-    baseTotal = baseTotal - discountAmount
-
-    return Math.round(baseTotal * 100) / 100
+function calcTotal(product: Product, quantity: number, weight?: number, discountPercent = 0, discountAmount = 0): number {
+    let base = (weight && (product.unit === 'kg' || product.unit === 'lb'))
+        ? weight * product.salePrice
+        : quantity * product.salePrice
+    if (discountPercent > 0) base *= (1 - discountPercent / 100)
+    base -= discountAmount
+    return Math.round(Math.max(0, base) * 100) / 100
 }

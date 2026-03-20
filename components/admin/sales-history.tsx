@@ -35,10 +35,12 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { toast } from 'sonner';
+import { useCurrency } from '@/hooks/use-currency';
 import type { Venta } from '@/types';
 
 export function SalesHistory() {
     const [ventas, setVentas] = useState<Venta[]>([]);
+    const { format: formatMonto } = useCurrency();
     const [loading, setLoading] = useState(true);
     const [ventaSeleccionada, setVentaSeleccionada] = useState<Venta | null>(null);
     const [fechaInicio, setFechaInicio] = useState('');
@@ -52,10 +54,10 @@ export function SalesHistory() {
         setLoading(true);
         try {
             const params = new URLSearchParams();
-            if (fechaInicio) params.append('fechaInicio', fechaInicio);
-            if (fechaFin) params.append('fechaFin', fechaFin);
+            if (fechaInicio) params.append('startDate', fechaInicio);
+            if (fechaFin) params.append('endDate', fechaFin);
 
-            const res = await fetch(`/api/ventas?${params.toString()}`);
+            const res = await fetch(`/api/sales?${params.toString()}`);
             const data = await res.json();
             if (data.success) {
                 setVentas(data.data);
@@ -178,7 +180,7 @@ export function SalesHistory() {
                                                 {getEstadoBadge(venta.estado)}
                                             </TableCell>
                                             <TableCell className="text-right font-bold text-primary">
-                                                ₡{venta.total.toLocaleString('es-CR')}
+                                                {formatMonto(venta.total)}
                                             </TableCell>
                                             <TableCell className="text-right">
                                                 <Button
@@ -245,11 +247,11 @@ export function SalesHistory() {
                                         <div>
                                             <p className="font-medium">{detalle.producto?.nombre || 'Producto'}</p>
                                             <p className="text-sm text-muted-foreground">
-                                                {detalle.cantidad} x ₡{detalle.precioUnitario.toLocaleString('es-CR')}
+                                                {detalle.cantidad} x {formatMonto(detalle.precioUnitario)}
                                             </p>
                                         </div>
                                         <p className="font-bold">
-                                            ₡{detalle.subtotal.toLocaleString('es-CR')}
+                                            {formatMonto(detalle.subtotal)}
                                         </p>
                                     </div>
                                 ))}
@@ -261,18 +263,18 @@ export function SalesHistory() {
                             <div className="space-y-2">
                                 <div className="flex justify-between">
                                     <span className="text-muted-foreground">Subtotal</span>
-                                    <span>₡{ventaSeleccionada.subtotal.toLocaleString('es-CR')}</span>
+                                    <span>{formatMonto(ventaSeleccionada.subtotal)}</span>
                                 </div>
                                 {ventaSeleccionada.descuento > 0 && (
                                     <div className="flex justify-between text-destructive">
                                         <span>Descuento</span>
-                                        <span>-₡{ventaSeleccionada.descuento.toLocaleString('es-CR')}</span>
+                                        <span>-{formatMonto(ventaSeleccionada.descuento)}</span>
                                     </div>
                                 )}
                                 <div className="flex justify-between text-xl font-bold">
                                     <span>Total</span>
                                     <span className="text-primary">
-                                        ₡{ventaSeleccionada.total.toLocaleString('es-CR')}
+                                        {formatMonto(ventaSeleccionada.total)}
                                     </span>
                                 </div>
                             </div>

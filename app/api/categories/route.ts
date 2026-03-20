@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
-import { getCurrentUser } from '@/lib/auth'
+import { getCurrentUser, hasPermission } from '@/lib/auth'
 
 // GET - List categories
 export async function GET() {
@@ -48,6 +48,11 @@ export async function POST(request: NextRequest) {
         const user = await getCurrentUser()
         if (!user) {
             return NextResponse.json({ success: false, error: 'No autorizado' }, { status: 401 })
+        }
+
+        // Role check
+        if (!hasPermission(user.role, ['manager'])) {
+            return NextResponse.json({ success: false, error: 'Sin permisos para esta acción' }, { status: 403 })
         }
 
         const body = await request.json()

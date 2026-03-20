@@ -5,6 +5,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { getCurrentUser, hasPermission } from '@/lib/auth';
 
 // GET - Listar proveedores
 export async function GET(request: NextRequest) {
@@ -70,6 +71,13 @@ export async function GET(request: NextRequest) {
 // POST - Crear proveedor
 export async function POST(request: NextRequest) {
     try {
+
+        const me = await getCurrentUser()
+        if (!me) return NextResponse.json({ success: false, error: 'No autorizado' }, { status: 401 })
+        if (!hasPermission(me.role, ['manager'])) {
+            return NextResponse.json({ success: false, error: 'Sin permisos para esta acción' }, { status: 403 })
+        }
+
         const body = await request.json();
         const {
             name,
@@ -141,6 +149,13 @@ export async function POST(request: NextRequest) {
 // PUT - Actualizar proveedor
 export async function PUT(request: NextRequest) {
     try {
+
+        const me = await getCurrentUser()
+        if (!me) return NextResponse.json({ success: false, error: 'No autorizado' }, { status: 401 })
+        if (!hasPermission(me.role, ['manager'])) {
+            return NextResponse.json({ success: false, error: 'Sin permisos para esta acción' }, { status: 403 })
+        }
+
         const body = await request.json();
         const { id, ...data } = body;
 
@@ -185,6 +200,13 @@ export async function PUT(request: NextRequest) {
 // DELETE - Eliminar proveedor (soft delete)
 export async function DELETE(request: NextRequest) {
     try {
+
+        const me = await getCurrentUser()
+        if (!me) return NextResponse.json({ success: false, error: 'No autorizado' }, { status: 401 })
+        if (!hasPermission(me.role, ['manager'])) {
+            return NextResponse.json({ success: false, error: 'Sin permisos para esta acción' }, { status: 403 })
+        }
+
         const { searchParams } = new URL(request.url);
         const id = searchParams.get('id');
 

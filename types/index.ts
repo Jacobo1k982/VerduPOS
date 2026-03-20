@@ -161,6 +161,7 @@ export type Product = {
     shelfLife: number | null
     expirationAlertDays: number | null
     isActive: boolean
+    taxRate: number       // 0 = exento, 1 = 1%, 2 = 2%, 13 = 13%
     isFeatured: boolean
     createdAt: Date
     updatedAt: Date
@@ -468,6 +469,22 @@ export type FormularioVenta = {
     notes?: string
 }
 
+
+// ==========================================
+// CARRITO POS
+// ==========================================
+
+export type CartItem = {
+    product: Product & { stock?: number }
+    quantity: number
+    unitPrice: number
+    weight?: number
+    discountPercent: number
+    discountAmount: number
+    notes?: string
+    total: number
+}
+
 // ==========================================
 // TIPOS DE API
 // ==========================================
@@ -488,4 +505,39 @@ export type PaginatedResponse<T> = {
         total: number
         totalPages: number
     }
+}
+
+// ==========================================
+// REPORTES / DASHBOARD
+// ==========================================
+
+export type SalesChartPoint = {
+    date: string
+    sales: number
+    orders: number
+}
+
+export type TopProduct = {
+    product: Product
+    quantity: number
+    total: number
+}
+
+export type CategorySales = {
+    category: string
+    total: number
+    percentage: number
+}
+
+export type DashboardMetrics = {
+    todaySales: number
+    todayOrders: number
+    monthSales: number
+    monthOrders: number
+    lastMonthSales: number
+    topProducts: TopProduct[]
+    salesByCategory: CategorySales[]
+    lowStockProducts: (Product & { stock: number })[]
+    recentSales: Sale[]
+    salesChart: SalesChartPoint[]
 }

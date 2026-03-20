@@ -5,8 +5,10 @@ import { NextResponse } from 'next/server'
 // =============================================
 // CREDENCIALES POR DEFECTO - CAMBIAR EN PRODUCCIÓN
 // =============================================
-const DEFAULT_ADMIN_EMAIL = 'admin@verdupos.com'
-const DEFAULT_ADMIN_PASSWORD = 'Admin123!'
+// Credenciales de setup — usar variables de entorno en producción
+// En .env: SETUP_ADMIN_EMAIL y SETUP_ADMIN_PASSWORD
+const DEFAULT_ADMIN_EMAIL = process.env.SETUP_ADMIN_EMAIL || 'admin@verdupos.com'
+const DEFAULT_ADMIN_PASSWORD = process.env.SETUP_ADMIN_PASSWORD || 'Admin123!'
 
 export async function GET() {
     try {
@@ -21,21 +23,21 @@ export async function GET() {
                         name: 'Starter',
                         slug: 'starter',
                         description: 'Perfecto para comenzar tu verdulería',
-                        price: 199,
-                        annualPrice: 1990,
-                        currency: 'MXN',
+                        price: 7000,
+                        annualPrice: 70000,
+                        currency: 'CRC',
                         maxBranches: 1,
                         maxUsers: 2,
-                        maxProducts: 100,
+                        maxProducts: 1000,
                         maxCustomers: 500,
                     },
                     {
                         name: 'Pro',
                         slug: 'pro',
                         description: 'Para negocios en crecimiento',
-                        price: 499,
-                        annualPrice: 4990,
-                        currency: 'MXN',
+                        price: 18000,
+                        annualPrice: 180000,
+                        currency: 'CRC',
                         maxBranches: 3,
                         maxUsers: 10,
                         maxProducts: 1000,
@@ -45,9 +47,9 @@ export async function GET() {
                         name: 'Enterprise',
                         slug: 'enterprise',
                         description: 'Para cadenas y grandes operaciones',
-                        price: 999,
-                        annualPrice: 9990,
-                        currency: 'MXN',
+                        price: 45000,
+                        annualPrice: 450000,
+                        currency: 'CRC',
                         maxBranches: -1,
                         maxUsers: -1,
                         maxProducts: -1,
@@ -228,7 +230,7 @@ export async function GET() {
             },
             loginCredentials: {
                 email: DEFAULT_ADMIN_EMAIL,
-                password: DEFAULT_ADMIN_PASSWORD,
+                password: process.env.NODE_ENV === 'development' ? DEFAULT_ADMIN_PASSWORD : '***',
             },
             warning: '⚠️ IMPORTANTE: Cambia estas credenciales en producción editando src/app/api/setup/route.ts'
         })

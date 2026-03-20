@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
-import { getCurrentUser } from '@/lib/auth'
+import { getCurrentUser, hasPermission } from '@/lib/auth'
 
 // GET - List products
 export async function GET(request: NextRequest) {
@@ -74,6 +74,11 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ success: false, error: 'No autorizado' }, { status: 401 })
         }
 
+        // Role check
+        if (!hasPermission(user.role, ['manager'])) {
+            return NextResponse.json({ success: false, error: 'Sin permisos para esta acción' }, { status: 403 })
+        }
+
         const body = await request.json()
         const {
             name,
@@ -93,7 +98,9 @@ export async function POST(request: NextRequest) {
             isPerishable,
             shelfLife,
             expirationAlertDays,
-            isFeatured
+            isFeatured,
+            image,
+            taxRate
         } = body
 
         // Check limits
@@ -136,7 +143,9 @@ export async function POST(request: NextRequest) {
                 isPerishable: isPerishable ?? true,
                 shelfLife: shelfLife ? parseInt(shelfLife) : null,
                 expirationAlertDays: expirationAlertDays ? parseInt(expirationAlertDays) : 2,
-                isFeatured: isFeatured ?? false
+                isFeatured: isFeatured ?? false,
+                image: image ?? null,
+                taxRate: taxRate !== undefined ? parseFloat(taxRate) : 0
             },
             include: { category: true }
         })
@@ -169,5 +178,121 @@ export async function POST(request: NextRequest) {
             success: false,
             error: 'Error al crear producto'
         }, { status: 500 })
+    }
+}
+
+// PUT - Update product
+export async function PUT(request: NextRequest) {
+    try {
+        const user = await getCurrentUser()
+        if (!user) {
+            return NextResponse.json({ success: false, error: 'No autorizado' }, { status: 401 })
+        }
+
+        // Role check
+        if (!hasPermission(user.role, ['manager'])) {
+            return NextResponse.json({ success: false, error: 'Sin permisos para esta acción' }, { status: 403 })
+        }
+
+        const body = await request.json()
+        const {
+            id,
+            name,
+            description,
+            sku,
+            barcode,
+            categoryId,
+            costPrice,
+            salePrice,
+            wholesalePrice,
+            unit,
+            unitName,
+            minStock,
+            maxStock,
+            isPerishable,
+            shelfLife,
+            expirationAlertDays,
+            isFeatured,
+            image,
+            taxRate
+        } = body
+
+        if (!id) {
+            return NextResponse.json({ success: false, error: 'ID requerido' }, { status: 400 })
+        }
+
+        // Verify ownership
+        const existing = await db.product.findFirst({
+            where: { id, companyId: user.companyId }
+        })
+        if (!existing) {
+            return NextResponse.json({ success: false, error: 'Producto no encontrado' }, { status: 404 })
+        }
+
+        const product = await db.product.update({
+            where: { id },
+            data: {
+                name,
+                description,
+                sku,
+                barcode,
+                categoryId,
+                costPrice: costPrice !== undefined ? parseFloat(costPrice) : undefined,
+                salePrice: salePrice !== undefined ? parseFloat(salePrice) : undefined,
+                wholesalePrice: wholesalePrice ? parseFloat(wholesalePrice) : null,
+                unit,
+                unitName,
+                minStock: minStock !== undefined ? parseFloat(minStock) : undefined,
+                maxStock: maxStock ? parseFloat(maxStock) : null,
+                isPerishable,
+                shelfLife: shelfLife ? parseInt(shelfLife) : null,
+                expirationAlertDays: expirationAlertDays ? parseInt(expirationAlertDays) : undefined,
+                isFeatured,
+                image: image !== undefined ? image : undefined,
+                taxRate: taxRate !== undefined ? parseFloat(taxRate) : undefined,
+            },
+            include: { category: true }
+        })
+
+        return NextResponse.json({ success: true, data: product })
+    } catch (error) {
+        console.error('Update product error:', error)
+        return NextResponse.json({ success: false, error: 'Error al actualizar producto' }, { status: 500 })
+    }
+}
+
+// DELETE - Delete product
+export async function DELETE(request: NextRequest) {
+    try {
+        const user = await getCurrentUser()
+        if (!user) {
+            return NextResponse.json({ success: false, error: 'No autorizado' }, { status: 401 })
+        }
+
+        // Role check
+        if (!hasPermission(user.role, ['manager'])) {
+            return NextResponse.json({ success: false, error: 'Sin permisos para esta acción' }, { status: 403 })
+        }
+
+        const { searchParams } = new URL(request.url)
+        const id = searchParams.get('id')
+
+        if (!id) {
+            return NextResponse.json({ success: false, error: 'ID requerido' }, { status: 400 })
+        }
+
+        const existing = await db.product.findFirst({
+            where: { id, companyId: user.companyId }
+        })
+        if (!existing) {
+            return NextResponse.json({ success: false, error: 'Producto no encontrado' }, { status: 404 })
+        }
+
+        await db.product.delete({ where: { id } })
+
+        return NextResponse.json({ success: true })
+    } catch (error) {
+        console.error('Delete product error:', error)
+        return NextResponse.json({ success: false, error: 'Error al eliminar producto' }, { status: 500 })
     }
 }
